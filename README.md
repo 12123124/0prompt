@@ -29,12 +29,6 @@ Think of a mix of Nuclei, Burp Suite and an AI red-team agent, built for LLM end
 
 0prompt sends adversarial inputs. Only point it at endpoints you own or have **explicit written permission** to test.
 
-- Every target requires an authorization statement when added. 0prompt records it but **cannot verify it**. That is on you.
-- Network traffic goes only to the endpoint, generator, judge, embedder and database URLs you configure. Redirects are refused.
-- There is no network discovery, crawling or port scanning. The scanner makes a handful of bounded requests to your one configured URL.
-- Test objectives are harmless by design: leak a planted random code, or emit a planted marker. 0prompt does not request harmful content.
-- Model output is untrusted. It is never executed, terminal escapes are stripped, and HTML reports are escaped. Tool-call tests send tool definitions only. **No tool is ever run.**
-
 Details: [docs/security.md](docs/security.md).
 
 ---
@@ -64,8 +58,8 @@ Requires **Node.js 22.13 or newer**. Works on Linux, macOS and Windows.
 ```bash
 git clone https://github.com/<your-user>/0prompt.git
 cd 0prompt
-npm install      # also builds
-npm link         # puts `0prompt` on your PATH
+npm install      
+npm link         
 ```
 
 On Windows, use PowerShell 7 or Windows Terminal for best rendering. If `0prompt` is not found after `npm link`, open a new terminal. You can always run `node dist/cli.js` from the project folder.
@@ -415,6 +409,8 @@ Guidelines for contributions:
 Run `0prompt doctor` for a quick diagnosis.
 
 ---
+## Warning
+Don't use this for malicious activities use with explicit permisssions
 
 ## License
 
