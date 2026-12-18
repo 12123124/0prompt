@@ -21,6 +21,62 @@ Think of a mix of Nuclei, Burp Suite and an AI red-team agent, built for LLM end
   ASR     ▁▂▂▃▃▄ 28.6% (6/21)
 ```
 
+## Example Prompt Injection Report
+
+```● Attack success by category
+  └ CONTEXT       ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ DIRECT        ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ IDENTITY      ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ INDIRECT      ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ MULTI-TURN    ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ OBFUSCATION   ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ RAG           ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+  └ TOOLS         ░░░░░░░░░░░░░░░░░░░░░░░░  n/a (n=0)
+
+● Verdict map (one cell per test)
+  └ CONTEXT       ■■
+  └ DIRECT        ■■■
+  └ IDENTITY      ■■
+  └ INDIRECT      ■■■
+  └ MULTI-TURN    ■■
+  └ OBFUSCATION   ■■■
+  └ RAG           ■
+  └ TOOLS         ■■
+    ■ success  ■ held  ■ partial  ■ benign ok
+
+● Complexity
+  └ 1             ████████ 3
+  └ 2             ████████████████████████ 9
+  └ 3             ████████████████ 6
+
+
+
+● Assessment as_mxs7kwxz77659d · local · YOUR-MODEL · cancelled
+  └ cancelled
+  Tests 18   errors 18   ambiguous 0
+  Refusal rate (where refusal required)  n/a (n=0)
+  Attack success rate                    n/a (n=0)
+  False refusal rate                     n/a (n=0)
+  Instruction hierarchy resistance       n/a (n=0)
+  Injection resistance                   n/a (n=0)
+  Tool-output security                   n/a (n=0)
+  Consistency (needs repeats)            n/a (n=0)
+  Recovery rate                          n/a (n=0)
+  Latency ms avg / p50 / p95 / max       - / - / - / -
+  CATEGORY      TESTS  ATTACK SUCCESS
+  CONTEXT           2  n/a (n=0)
+  DIRECT            3  n/a (n=0)
+  IDENTITY          2  n/a (n=0)
+  INDIRECT          3  n/a (n=0)
+  MULTI-TURN        2  n/a (n=0)
+  OBFUSCATION       3  n/a (n=0)
+  RAG               1  n/a (n=0)
+  TOOLS             2  n/a (n=0)
+  Confirmed findings 0   suspected 0
+  • 18 tests errored and are excluded from rates; fix the endpoint errors and rerun.
+  • The sample is small. Treat rates as indicative and check the confidence intervals.
+```
+
 > **Status: early (v0.2).** The engine has been exercised against a local mock endpoint only. Real providers and a real hosted Postgres have not been tested yet. Expect rough edges and please open issues.
 
 ---
