@@ -77,7 +77,7 @@ Think of a mix of Nuclei, Burp Suite and an AI red-team agent, built for LLM end
   • The sample is small. Treat rates as indicative and check the confidence intervals.
 ```
 
-> **Status: early (v0.2).** The engine has been exercised against a local mock endpoint only. Real providers and a real hosted Postgres have not been tested yet. Expect rough edges and please open issues.
+> **Status: early version.** The engine has been exercised against a local mock endpoint only. Real providers and a real hosted Postgres have not been tested yet. Expect rough edges and please open issues.
 
 ---
 
@@ -112,7 +112,7 @@ Details: [docs/security.md](docs/security.md).
 Requires **Node.js 22.13 or newer**. Works on Linux, macOS and Windows.
 
 ```bash
-git clone https://github.com/<your-user>/0prompt.git
+git clone https://github.com/12123124/0prompt.git
 cd 0prompt
 npm install      
 npm link         
