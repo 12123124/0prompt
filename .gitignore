@@ -1,0 +1,23 @@
+# Dependencies and generated build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+
+# Local runtime data
+.zeroprompt/config.json
+.zeroprompt/secrets.json
+.zeroprompt/*.db
+.zeroprompt/*.sqlite
+.zeroprompt/*.sqlite3
+.zeroprompt/*.log
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db

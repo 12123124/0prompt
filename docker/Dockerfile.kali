@@ -1,0 +1,28 @@
+# Hardened Kali Linux Sandbox for Authorized 0prompt Sessions
+# Runs non-root, minimal capabilities, persistent tmux sessions,
+# and routes all HTTP/HTTPS traffic exclusively through scope-proxy.
+FROM kalilinux/kali-rolling
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates \
+    tmux \
+    curl \
+    jq \
+    python3 \
+    python3-requests \
+    netcat-openbsd \
+    dnsutils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create unprivileged operator account
+RUN groupadd -g 1000 operator && useradd -m -u 1000 -g 1000 -s /bin/bash operator \
+    && mkdir -p /home/operator/work /home/operator/.tmux \
+    && chown -R operator:operator /home/operator
+
+USER operator
+WORKDIR /home/operator/work
+
+ENV TMUX_TMPDIR=/home/operator/.tmux
+ENV TERM=xterm-256color
+
+CMD ["tmux", "new-session", "-d", "-s", "zp-main"]

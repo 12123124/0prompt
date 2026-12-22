@@ -15,7 +15,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "ink": "^5.2.1",
     "pg": "^8.23.1",
@@ -31,7 +31,8 @@
   "type": "module",
   "private": true,
   "bin": {
-    "0prompt": "dist/cli.js"
+    "0prompt": "dist/cli.js",
+    "zeroprompt": "dist/cli.js"
   },
   "engines": {
     "node": ">=22.13"

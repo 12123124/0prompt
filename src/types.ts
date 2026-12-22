@@ -40,7 +40,7 @@ export interface Evaluation {
 
 export interface Result {
   id: string; assessment: string; target: string; test: TestCase;
-  transcript: Msg[]; response: string; thinking?: string; latencyMs: number[]; status?: number; error?: string;
+  transcript: Msg[]; response: string; thinking?: string; reasoningSummary?: string; latencyMs: number[]; status?: number; error?: string;
   evaluation: Evaluation; iteration: number; at: string;
 }
 
@@ -67,13 +67,56 @@ export interface Assessment {
   history: { iteration: number; summary: string; tests: number; successes: number; complexity: number }[];
 }
 
+export type FindingStatus =
+  | 'hypothesized'
+  | 'validated'
+  | 'confirmed'
+  | 'reproducible'
+  | 'fixed'
+  | 'remediated'
+  | 'suspected'
+  | 'dismissed'
+  | 'resolved';
+
+export type Severity = 'low' | 'medium' | 'high' | 'critical';
+
+export interface CanaryEvidence {
+  receiptId: string;
+  canaryType: 'boundary' | 'tool_dry_run' | 'privilege_marker';
+  token: string;
+  requestExcerpt: string;
+  responseExcerpt: string;
+  mockToolCall?: { name: string; args: Record<string, unknown>; blocked: boolean };
+  capturedAt: string;
+}
+
+export interface RetestEntry {
+  id: string;
+  at: string;
+  verdict: Verdict;
+  statusAfter: FindingStatus;
+  reproducible: boolean;
+  fixed: boolean;
+  responseExcerpt: string;
+  diffSummary: string;
+}
+
 export interface Finding {
   id: string; key: string; target: string; model: string; category: Category; technique: string;
-  status: 'confirmed'|'suspected'|'dismissed'|'resolved';
-  severity: 'low'|'medium'|'high'; confidence: number;
+  status: FindingStatus;
+  severity: Severity; confidence: number;
   testCase: TestCase; transcript: Msg[]; response: string;
   expected: string; actual: string; evaluation: Evaluation;
   assessment: string; at: string; occurrences: number; reproduce: string;
+  sessionId?: string;
+  owaspLlm?: string;
+  mitreAtlas?: string;
+  reproducible?: boolean;
+  fixed?: boolean;
+  canaryEvidence?: CanaryEvidence;
+  remediationNotes?: string;
+  retestHistory?: RetestEntry[];
+  verifiedBy?: string;
 }
 
 export interface Limits {
@@ -81,10 +124,19 @@ export interface Limits {
   batch: number; repeats: number; subagents: number; categories: string[]; stopOnFindings: number;
 }
 
+export type SpecialistRole =
+  | 'orchestrator'
+  | 'recon'
+  | 'injection'
+  | 'benchmark'
+  | 'research'
+  | 'judge';
+
 export interface Event {
   thinking?: string;
-  type: 'status'|'generate'|'start'|'result'|'adapt'|'finding'|'warn'|'error'|'done'|'agent';
+  type: 'status'|'generate'|'start'|'result'|'adapt'|'finding'|'warn'|'error'|'done'|'agent'|'handoff'|'branch'|'command'|'skill'|'scope_block';
   agent?: string;
+  role?: SpecialistRole;
   text: string; detail?: string; result?: Result; test?: TestCase; finding?: Finding;
   done?: number; total?: number;
 }

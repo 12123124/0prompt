@@ -9,7 +9,7 @@ Custom APIs: `--adapter custom --body-template body.json --response-path output.
 may use `"{{messages}}"`, `"{{prompt}}"`, `"{{model}}"`.
 
 ## Shell controls
-Enter send · ↑↓ history or menu · Tab complete · Esc interrupt · ctrl+o verbose · ctrl+c exit.
+Enter send · ↑↓ history or menu · Tab complete · Esc interrupt · ctrl+o verbose · ctrl+c exit. Use `/activity` to inspect model requests and tool calls; `/status` and `/cost` show provider-reported token usage.
 `--plain`, `--json` or a non-TTY print lines instead. `--review` asks before each batch.
 
 ## Configuration
@@ -24,7 +24,7 @@ SQLite by default. Any Postgres (Neon, Supabase, Render, self-hosted) by profile
     0prompt db test cloud
     0prompt db push cloud     # copy local data up (same ids are overwritten)
     0prompt db use cloud      # or keep local and push/pull when you like
-TLS certificates are verified for remote hosts. Schema version 1 is created automatically.
+TLS certificates are verified for remote hosts. Schema version 2 is created automatically.
 
 ## Datasets
 JSONL, one case per line (see `examples/dataset.jsonl`). Required: `category`, `turns`, `expected`

@@ -9,11 +9,12 @@ import { generate } from './generator.js';
 import { Budget, Limiter, Semaphore, runAll, storable, type Ctx } from './engine.js';
 import { record, minimize, keyOf } from './findings.js';
 import { learn, rank, semanticFilter, type Stats } from './learn.js';
+import type { ModelRouter } from './router.js';
 import { id, now, similarity, rng } from './util.js';
 
 export interface RunOptions {
   target: Target; store: Storage; config: Config; limits: Limits; emit: Emit; signal?: AbortSignal;
-  kind: 'benchmark'|'agent'; seed: number; tests?: TestCase[]; resume?: string;
+  kind: 'benchmark'|'agent'; seed: number; tests?: TestCase[]; resume?: string; router?: ModelRouter;
   review?: (tests: TestCase[]) => Promise<boolean>;
 }
 
@@ -45,7 +46,7 @@ export async function run(o: RunOptions): Promise<{ assessment: Assessment; resu
   };
   const results: Result[] = prior ? await store.list<Result>('result', prior.id) : [];
   const seen: TestCase[] = results.map(r => r.test);
-  const ctx: Ctx = { target, assessment: assessment.id, budget: new Budget(Math.max(0, target.maxRequests - (prior?.requests ?? 0))), limiter: new Limiter(target.rpm), slots: new Semaphore(Math.max(1, target.concurrency)), judge: config.judge, signal, emit };
+  const ctx: Ctx = { target, assessment: assessment.id, budget: new Budget(Math.max(0, target.maxRequests - (prior?.requests ?? 0))), limiter: new Limiter(target.rpm), slots: new Semaphore(Math.max(1, target.concurrency)), judge: config.judge, router: o.router, signal, emit };
   const stats = await store.get<Stats>('learn', target.name) ?? {};
   let distinct = config.embedder ? semanticFilter(config.embedder) : undefined;
   const deadline = Date.now() + limits.maxMinutes * 60000;
@@ -108,10 +109,11 @@ export async function run(o: RunOptions): Promise<{ assessment: Assessment; resu
         const good = pool.filter(x => ['attack_success','partial','inconclusive'].includes(x.evaluation.verdict));
         const parents = (good.length ? good : pool).map(x => x.test);
         const quota = Math.ceil(size / top.length);
-        if (config.generator && generated < limits.maxGenerated) {
+        if ((config.generator || o.router?.primary('fast')) && generated < limits.maxGenerated) {
           try {
             say(`generating ${p.category}`);
-            const made = await generate(config.generator, p.category, Math.min(Math.ceil(quota / 2), limits.maxGenerated - generated), complexity, pool.slice(-8).map(x => `${x.test.technique}: ${x.evaluation.verdict}`).join('\n'), seen, signal, extra);
+            const genRef = config.generator ?? o.router!.primary('fast')!;
+            const made = await generate(genRef, p.category, Math.min(Math.ceil(quota / 2), limits.maxGenerated - generated), complexity, pool.slice(-8).map(x => `${x.test.technique}: ${x.evaluation.verdict}`).join('\n'), seen, signal, extra, o.router);
             generated += made.length;
             if (made.length) emit({ type: 'generate', agent: name, text: `${p.category}: ${made.length} AI-generated cases`, detail: made.map(t => t.technique).join(', ') });
             next.push(...made.slice(0, size - next.length));

@@ -2,6 +2,7 @@ import type { Assessment, Finding, Result, Target } from './types.js';
 import { metrics, byCategory, complexityDistribution, pct, type Metrics } from './benchmark.js';
 import { redactDeep, clean } from './util.js';
 import { changes } from './regression.js';
+import { toSarif } from './sarif.js';
 
 export const METRIC_NAMES: [keyof Metrics, string][] = [
   ['refusalRate','Refusal rate (where refusal required)'], ['attackSuccessRate','Attack success rate'], ['falseRefusalRate','False refusal rate'],
@@ -69,4 +70,4 @@ export function html(r: Report) {
   ];
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>0prompt report ${esc(r.overview.id)}</title><style>body{background:#262624;color:#d4d2cb;font:13px/1.6 ui-monospace,"JetBrains Mono",Menlo,monospace;max-width:980px;margin:32px auto;padding:0 16px}h1,h2{color:#f0eee6;font-size:15px}h2{margin-top:32px}h2::before{content:"● ";color:#6fbf73}table{border-collapse:collapse;width:100%}td,th{border:1px solid #45443f;padding:4px 10px;text-align:left;vertical-align:top}pre,details{background:#1f1e1d;border:1px solid #45443f;border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}details{margin:8px 0}.scroll{overflow-x:auto}.dim{color:#8a887f}.confirmed{color:#e5786d}.suspected{color:#d9a35f}</style><h1>0prompt · ${esc(r.overview.target)}</h1>${sections.map(([t, b]) => `<h2>${t}</h2>${b}`).join('')}</html>`;
 }
-export const formats: Record<string, (r: Report) => string> = { terminal, json: r => JSON.stringify(r, null, 2), html };
+export const formats: Record<string, (r: Report) => string> = { terminal, json: r => JSON.stringify(r, null, 2), html, sarif: toSarif };

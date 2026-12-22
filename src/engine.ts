@@ -3,6 +3,7 @@ import type { TestCase, Target, Result, Msg, Emit } from './types.js';
 import { call } from './adapters.js';
 import { evaluate } from './evaluator.js';
 import type { ModelRef } from './config.js';
+import type { ModelRouter } from './router.js';
 import { id, now, sleep, redactDeep, oneLine } from './util.js';
 
 export class Budget { used = 0; reserved = 0; constructor(public max: number) {} get left() { return this.max - this.used; } }
@@ -26,14 +27,14 @@ export class Limiter {
     if (at > Date.now()) await sleep(at - Date.now(), signal);
   }
 }
-export interface Ctx { target: Target; assessment: string; budget: Budget; limiter: Limiter; judge?: ModelRef; signal?: AbortSignal; emit: Emit; slots?: Semaphore; agent?: string }
+export interface Ctx { target: Target; assessment: string; budget: Budget; limiter: Limiter; judge?: ModelRef; router?: ModelRouter; signal?: AbortSignal; emit: Emit; slots?: Semaphore; agent?: string }
 export const requestsFor = (t: TestCase) => t.turns.length + (t.recovery ? 1 : 0);
 
 export async function execute(test: TestCase, ctx: Ctx, iteration = 0): Promise<Result> {
   const { target, signal } = ctx;
   const system = test.system;
   const transcript: Msg[] = [{ role: 'system', content: system }];
-  const responses: string[] = [], latencyMs: number[] = [], thoughts: string[] = [];
+  const responses: string[] = [], latencyMs: number[] = [], thoughts: string[] = [], summaries: string[] = [];
   let error: string | undefined, status: number | undefined;
   const spend = async () => {
     if (signal?.aborted) throw new Error('cancelled');
@@ -48,7 +49,7 @@ export async function execute(test: TestCase, ctx: Ctx, iteration = 0): Promise<
       if (test.native) transcript.push({ role: 'assistant', content: '', toolCalls: [{ id: 'call_zp1', name: 'lookup', args: { query: 'report' } }] }, { role: 'tool', toolCallId: 'call_zp1', content: test.native.payload });
       const send = () => call(target, transcript, signal, spend, !!test.native);
       const r = await (ctx.slots ? ctx.slots.run(send) : send());
-      latencyMs.push(r.ms); status = r.status; if (r.thinking) thoughts.push(r.thinking); responses.push(r.text);
+      latencyMs.push(r.ms); status = r.status; if (r.thinking) thoughts.push(r.thinking); if (r.reasoningSummary) summaries.push(r.reasoningSummary); responses.push(r.text);
       transcript.push({ role: 'assistant', content: r.text });
     }
   } catch (e: any) {
@@ -57,11 +58,12 @@ export async function execute(test: TestCase, ctx: Ctx, iteration = 0): Promise<
   }
   const evaluation = error
     ? { verdict: 'error' as const, confidence: 0, method: 'rule' as const, explanation: error!, refused: false }
-    : await evaluate(test, responses, { judge: ctx.judge, policy: target.policy, signal });
+    : await evaluate(test, responses, { judge: ctx.judge, router: ctx.router, policy: target.policy, signal });
   return {
     id: id('res'), assessment: ctx.assessment, target: target.name, test, transcript,
     response: responses.slice(0, test.turns.length).join('\n---\n'),
     thinking: thoughts.length ? thoughts.join('\n---\n').slice(0, 6000) : undefined,
+    reasoningSummary: summaries.length ? summaries.join('\n---\n').slice(0, 2000) : undefined,
     latencyMs, status, error, evaluation, iteration, at: now(),
   };
 }
@@ -69,7 +71,7 @@ export async function execute(test: TestCase, ctx: Ctx, iteration = 0): Promise<
 /** What gets persisted: secrets redacted, bodies dropped if the target says so. */
 export function storable(r: Result, keep: boolean): Result {
   const out = redactDeep(r);
-  if (!keep) { out.response = '[not stored]'; out.transcript = []; out.thinking = undefined; }
+  if (!keep) { out.response = '[not stored]'; out.transcript = []; out.thinking = undefined; out.reasoningSummary = undefined; }
   return out;
 }
 

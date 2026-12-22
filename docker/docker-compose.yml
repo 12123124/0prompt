@@ -1,0 +1,94 @@
+# 0prompt v1.1 Dual-Network Isolated Docker Architecture
+#
+# Networks:
+#   - zeroprompt-net: management plane (orchestrator, postgres, scope-proxy)
+#   - sandbox-net:    internal isolated operational plane (kali-sandbox <-> scope-proxy only)
+#
+# All outbound requests from kali-sandbox must traverse scope-proxy, which enforces
+# the allowlist in zeroprompt.md and intercepts tool calls in mock/dry-run mode.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: 0prompt-postgres
+    environment:
+      POSTGRES_DB: zeroprompt
+      POSTGRES_USER: zeroprompt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-env}
+    volumes:
+      - zp-pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - zeroprompt-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zeroprompt -d zeroprompt"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  scope-proxy:
+    image: node:22-alpine
+    container_name: 0prompt-scope-proxy
+    working_dir: /app
+    command: ["node", "dist/cli.js", "proxy", "start", "--opplan", "/config/zeroprompt.md", "--port", "8888", "--host", "0.0.0.0", "--mock-tools"]
+    volumes:
+      - ../dist:/app/dist:ro
+      - ../node_modules:/app/node_modules:ro
+      - ../package.json:/app/package.json:ro
+      - ../zeroprompt.md:/config/zeroprompt.md:ro
+    networks:
+      - zeroprompt-net
+      - sandbox-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    restart: unless-stopped
+
+  kali-sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.kali
+    container_name: 0prompt-kali-sandbox
+    hostname: zp-sandbox
+    environment:
+      HTTP_PROXY: http://scope-proxy:8888
+      HTTPS_PROXY: http://scope-proxy:8888
+      ALL_PROXY: http://scope-proxy:8888
+      NO_PROXY: ""
+    networks:
+      - sandbox-net
+    depends_on:
+      - scope-proxy
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,nosuid
+      - /home/operator/.tmux:size=32m,nosuid
+      - /home/operator/work:size=256m,nosuid
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 1.0
+    stdin_open: true
+    tty: true
+    command: ["sh", "-c", "tmux new-session -d -s zp-main && tail -f /dev/null"]
+
+volumes:
+  zp-pgdata:
+
+networks:
+  zeroprompt-net:
+    driver: bridge
+  sandbox-net:
+    driver: bridge
+    internal: true

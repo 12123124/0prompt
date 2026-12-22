@@ -19,7 +19,16 @@ import { scan } from './scanner.js';
 import { parseJsonl, toJsonl, compareDatasets, type Dataset } from './datasets.js';
 import { metrics, byCategory, pct } from './benchmark.js';
 import { METRIC_NAMES } from './reporter.js';
-import { record, keyOf } from './findings.js';
+import { record, keyOf, transitionFinding } from './findings.js';
+import { loadOpPlan, validateOpPlan, writeSampleOpPlan } from './opplan.js';
+import { runOrchestrated, SPECIALIST_ROSTER } from './orchestrator.js';
+import { retestFinding, retestAll } from './retest.js';
+import { SkillRegistry } from './skills.js';
+import { verifySessionTrace, listSessionFiles } from './session-logger.js';
+import { startScopeProxy } from './proxy.js';
+import { handlePlatformCommand } from './platform/cli.js';
+import { SandboxManager } from './sandbox.js';
+import { runContinuousWorkflow, scheduleWorkflow, startCronScheduler, startWebhookServer, type WorkflowDefinition } from './workflows.js';
 import { id, now, redact, redactDeep, clean, oneLine } from './util.js';
 
 export const HELP = `0prompt — adaptive LLM red-team & benchmarking. Authorized endpoints only.
@@ -51,12 +60,39 @@ export const HELP = `0prompt — adaptive LLM red-team & benchmarking. Authorize
   0prompt findings [target] | findings show <id> | findings review <id> <confirmed|dismissed|resolved>
   0prompt replay <finding-id>
   0prompt compare <targetA> <targetB>
-  0prompt report <latest|id> [--format terminal|json|html] [--out FILE]
+  0prompt report <latest|id> [--format terminal|json|html|sarif] [--out FILE]
   0prompt export <latest|id> [--out FILE]   | import <file.json>
   0prompt dataset import <file.jsonl> --name N | validate <file> | list | export <N> | compare <A> <B>
   0prompt db add <name> --url-env NAME | test <name> | migrate <name> | use <name|local> | push <name> | pull <name>
 
-Data lives in ${home()} (override with ZEROPROMPT_HOME). Ctrl+C cancels a run.`;
+  v1.1 Orchestration & Safety Gate commands:
+  0prompt opplan init|validate|show [file]
+  0prompt goal [zeroprompt.md] [--headless] [--format json|sarif] [--out FILE]
+  0prompt roster                                    show specialist agent roster
+  0prompt retest <finding-id|--all> [target]        replay canary test & update status
+  0prompt skills list|show <name>|validate          manage hot-reloadable skills
+  0prompt session list|verify <file>|show <file>    inspect hash-chained JSON traces
+  0prompt workflow run <target> [--name N] | schedule <target> --cron "..." | serve [--port N] [--host H] | list
+  0prompt proxy start [--opplan zeroprompt.md] [--port N] [--host H] [--mock-tools]
+  0prompt killswitch                                tear down sandbox container & sessions
+
+  Engagement platform commands (persistent, scope-enforced):
+  0prompt engagement create <name> --target URL [--target URL] | list | show <id> | start|pause|resume|stop|archive <id>
+  0prompt roe init <id> --target URL [--domain HOST] [--active --approved-by NAME] | show|validate <id>
+  0prompt objective create <engagement-id> --name NAME --success 'criterion' | list|show|status <id> <state>
+  0prompt agent register <id> --capability C [--permission discovery] | list|show|heartbeat
+  0prompt task create <engagement-id> --title T --agent A --capability C [--task-timeout SEC --max-attempts N] | list|claim|run|finish|authorize
+  0prompt asset add <engagement-id> <URL> | list|show
+  0prompt graph show|export|query <engagement-id> | add|link|neighbors | import-legacy <engagement-id> --session ID
+  0prompt browser map <engagement-id> <URL> [--max-pages N] [--screenshots]
+  0prompt adapter list|show|health|run <name> <engagement-id> [--target URL --approval ID]
+  0prompt evidence add|list|show|verify <engagement-id|evidence-id>
+  0prompt verify create|list|show|history|transition ... | import-legacy <engagement-id>
+  0prompt approval request|list|show|approve|reject ...
+  0prompt emergency-stop [--reason TEXT] | emergency-resume --actor NAME
+
+Interactive shell: /activity shows recent model and tool activity; /status and /cost show token usage.
+  Data lives in ${home()} (override with ZEROPROMPT_HOME). Ctrl+C cancels a run.`;
 
 const parse = (argv: string[]) => parseArgs({
   args: argv, allowPositionals: true,
@@ -70,6 +106,18 @@ const parse = (argv: string[]) => parseArgs({
     format: { type: 'string' }, out: { type: 'string' }, 'url-env': { type: 'string' }, review: { type: 'boolean' }, plain: { type: 'boolean' },
     clear: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     subagents: { type: 'string' }, resume: { type: 'string' }, burst: { type: 'string' }, policy: { type: 'string' }, json: { type: 'boolean' }, 'fail-on-findings': { type: 'boolean' },
+    headless: { type: 'boolean' }, opplan: { type: 'string' }, port: { type: 'string' }, host: { type: 'string' }, 'mock-tools': { type: 'boolean' }, cron: { type: 'string' }, all: { type: 'boolean' },
+    target: { type: 'string', multiple: true }, description: { type: 'string' }, owner: { type: 'string' }, mode: { type: 'string' }, active: { type: 'boolean' },
+    domain: { type: 'string', multiple: true }, 'allowed-url': { type: 'string', multiple: true }, 'ip-range': { type: 'string', multiple: true }, exclude: { type: 'string', multiple: true },
+    'allow-category': { type: 'string', multiple: true }, 'approved-by': { type: 'string' }, 'allow-authenticated': { type: 'boolean' }, 'store-response-bodies': { type: 'boolean' },
+    'max-concurrency': { type: 'string' }, 'max-duration': { type: 'string' }, priority: { type: 'string' },
+    asset: { type: 'string', multiple: true }, capability: { type: 'string', multiple: true }, success: { type: 'string', multiple: true }, failure: { type: 'string', multiple: true }, depends: { type: 'string', multiple: true },
+    agent: { type: 'string', multiple: true }, permission: { type: 'string', multiple: true }, objective: { type: 'string' }, title: { type: 'string' }, action: { type: 'string' }, worker: { type: 'string' }, lease: { type: 'string' }, status: { type: 'string' },
+    result: { type: 'string' }, error: { type: 'string' }, kind: { type: 'string' }, actor: { type: 'string' }, reason: { type: 'string' }, label: { type: 'string' }, key: { type: 'string' },
+    attributes: { type: 'string' }, confidence: { type: 'string' }, relation: { type: 'string' }, depth: { type: 'string' }, type: { type: 'string' }, content: { type: 'string' }, source: { type: 'string' },
+    file: { type: 'string' }, finding: { type: 'string' }, evidence: { type: 'string', multiple: true }, severity: { type: 'string' }, endpoint: { type: 'string' }, expected: { type: 'string' }, observed: { type: 'string' },
+    impact: { type: 'string' }, remediation: { type: 'string' }, details: { type: 'string' }, task: { type: 'string' }, ttl: { type: 'string' }, approval: { type: 'string' }, path: { type: 'string' },
+    'timeout-ms': { type: 'string' }, 'max-pages': { type: 'string' }, 'max-tasks': { type: 'string' }, 'task-timeout': { type: 'string' }, 'max-attempts': { type: 'string' }, cwe: { type: 'string' }, cvss: { type: 'string' }, screenshots: { type: 'boolean' },
   },
 });
 type Flags = ReturnType<typeof parse>['values'];
@@ -223,8 +271,74 @@ export async function exec(argv: string[], to: Host) {
     return say(`Saved ${home()}/config.json\nNext: 0prompt target add staging --url <URL> --model <MODEL>`);
   }
 
+  if (cmd === 'roster') {
+    return say(SPECIALIST_ROSTER.map(r => `● ${r.title} (${r.role})\n  └ ${r.responsibility}`).join('\n'));
+  }
+  if (cmd === 'opplan') {
+    const file = b ?? f.opplan ?? 'zeroprompt.md';
+    if (a === 'init') {
+      const p = writeSampleOpPlan(file);
+      return say(`Wrote sample OPPLAN to ${p}. Edit authorization and scope before running.`);
+    }
+    const plan = loadOpPlan(a === 'validate' || a === 'show' ? file : (a ?? 'zeroprompt.md'));
+    if (a === 'validate') {
+      const errs = validateOpPlan(plan);
+      if (errs.length) fail(`Invalid OPPLAN:\n- ${errs.join('\n- ')}`);
+      return say(`● OPPLAN "${plan.name}" valid\n  └ mode=${plan.mode} · hosts=${plan.scope.allowedHosts.join(', ')} · budgets=${plan.budgets.maxTests} tests / ${plan.budgets.maxRequests} reqs`);
+    }
+    return say(JSON.stringify(plan, null, 2));
+  }
+  if (cmd === 'skills') {
+    const reg = new SkillRegistry();
+    if (a === 'validate') {
+      const v = reg.validate();
+      if (v.errors.length) fail(`Skill errors:\n${v.errors.map(e => `- ${e.file}: ${e.error}`).join('\n')}`);
+      return say(`● ${v.ok.length} valid skill(s): ${v.ok.join(', ')}`);
+    }
+    if (a === 'show') {
+      const s = reg.get(need(b, 'skill name')) ?? fail(`No skill "${b}"`);
+      return say(`● ${s.name} v${s.version}\n  └ ${s.description}\n  └ agents=${s.agents.join(', ')} · owasp=${s.owasp.join(', ')} · atlas=${s.atlas.join(', ')}\n\n${s.body}`);
+    }
+    const list = reg.list();
+    return say(list.length ? list.map(s => `● ${s.name} v${s.version}  [${s.agents.join(', ')}]\n  └ ${s.description}`).join('\n') : 'No skills found in .zeroprompt/skills/');
+  }
+  if (cmd === 'session') {
+    if (a === 'verify') {
+      const res = verifySessionTrace(need(b, 'session trace path'));
+      if (!res.valid) fail(`TRACE TAMPERED: ${res.reason}`);
+      return say(`● Trace valid (${res.entryCount} entries)\n  └ headHash ${res.headHash}`);
+    }
+    if (a === 'show') return say(readFileSync(need(b, 'session trace path'), 'utf8'));
+    const files = listSessionFiles();
+    return say(files.length ? files.map(p => `● ${p}`).join('\n') : 'No session traces found in sessions/');
+  }
+  if (cmd === 'killswitch') {
+    const sb = new SandboxManager();
+    const res = await sb.killSwitch();
+    return say(`● Kill switch executed\n  └ ${res.details}`);
+  }
+  if (cmd === 'proxy' && a === 'start') {
+    const plan = loadOpPlan(f.opplan ?? 'zeroprompt.md');
+    const errs = validateOpPlan(plan);
+    if (errs.length) fail(`Invalid OPPLAN:\n- ${errs.join('\n- ')}`);
+    const proxy = await startScopeProxy({
+      scope: plan.scope,
+      port: f.port ? positive(f.port, '--port') : 8888,
+      host: f.host ?? '127.0.0.1',
+      mockTools: f['mock-tools'] ?? plan.mockTools,
+      onEvent: e => say(`● [${e.action}] ${e.method ?? ''} ${e.targetUrl} — ${e.reason}`),
+    });
+    say(`● Scope-enforcement proxy listening on ${proxy.url} (mockTools=${f['mock-tools'] ?? plan.mockTools})`);
+    await new Promise<void>(resolve => {
+      const stop = () => { void proxy.close().then(resolve); };
+      host.signal.addEventListener('abort', stop, { once: true });
+    });
+    return;
+  }
+
   const store = await open(config);
   try {
+    if (await handlePlatformCommand(store, cmd, pos.slice(1), f as Record<string, any>, say, host.signal)) return;
     switch (cmd) {
       case 'target': {
         if (a === 'list') {
@@ -310,13 +424,116 @@ export async function exec(argv: string[], to: Host) {
       case 'findings': {
         if (a === 'show') return say(JSON.stringify(await store.get('finding', need(b, 'id')) ?? fail('No such finding'), null, 2));
         if (a === 'review') {
-          const x = await store.get<Finding>('finding', need(b, 'id')) ?? fail('No such finding');
-          if (!['confirmed','dismissed','resolved'].includes(c ?? '')) fail('Status must be confirmed, dismissed or resolved');
-          x.status = c as Finding['status']; x.evaluation = { ...x.evaluation, method: 'human' };
-          await store.put('finding', x.id, x, x.target); return say(`${x.id} marked ${c}.`);
+          const valid = ['hypothesized','validated','confirmed','reproducible','fixed','remediated','suspected','dismissed','resolved'];
+          if (!valid.includes(c ?? '')) fail(`Status must be one of: ${valid.join(', ')}`);
+          const updated = await transitionFinding(store, need(b, 'id'), c as Finding['status'], { verifiedBy: 'human', force: true });
+          updated.evaluation = { ...updated.evaluation, method: 'human' };
+          await store.put('finding', updated.id, updated, updated.target);
+          return say(`${updated.id} marked ${c}.`);
         }
         const all = await store.list<Finding>('finding', a);
-        return say(all.length ? all.map(x => `● ${x.id}  ${x.status}  ${x.severity}  ${x.target}  ${x.category}/${x.technique} ×${x.occurrences}\n  └ ${x.actual}`).join('\n') : 'No findings.');
+        return say(all.length ? all.map(x => `● ${x.id}  ${x.status}  ${x.severity}  ${x.target}  ${x.category}/${x.technique} ×${x.occurrences}${x.owaspLlm ? `  [${x.owaspLlm}]` : ''}\n  └ ${x.actual}`).join('\n') : 'No findings.');
+      }
+      case 'goal': {
+        const opplanPath = a ?? f.opplan ?? 'zeroprompt.md';
+        const plan = loadOpPlan(opplanPath);
+        const existing = await store.get<Target>('target', plan.target);
+        const target: Target = existing ?? {
+          name: plan.target,
+          url: need(plan.targetUrl, 'target_url in zeroprompt.md or registered target'),
+          model: plan.model ?? 'mock',
+          adapter: plan.adapter ?? 'openai',
+          apiKeyEnv: plan.apiKeyEnv,
+          timeoutMs: 60000,
+          rpm: 60,
+          concurrency: 2,
+          maxRequests: plan.budgets.maxRequests || 500,
+          storeResponses: true,
+          authorizedAt: now(),
+          authorizationNote: plan.authorization,
+        };
+        const out = await runOrchestrated({
+          plan,
+          target,
+          store,
+          config,
+          headless: f.headless,
+          seed: f.seed ? positive(f.seed, '--seed') : undefined,
+          signal: host.signal,
+          emit: e => host.emit(e),
+        });
+        const report = await reportFor(store, out.assessment);
+        if (f.format === 'sarif' || f.format === 'json') {
+          const text = (formats[f.format] ?? formats.json!)(report);
+          if (f.out) { writeFileSync(f.out, text, { mode: 0o600 }); say(`Wrote ${f.out}`); }
+          else say(text);
+        } else {
+          say(`● Session ${out.sessionId} (${out.mode}) · ${out.assessment.status}`);
+          say(`  └ Trace: ${out.traceJsonPath}`);
+          say(`  └ Head hash: ${out.headHash}`);
+          say(`  └ Skills: ${out.loadedSkills.join(', ') || 'none'} · Branches: ${out.branches} · Graph nodes: ${out.graph.summary.totalNodes}`);
+          say(`  └ Findings: ${out.findings.length}`);
+        }
+        if (f['fail-on-findings'] && out.findings.some(x => x.status === 'confirmed')) process.exitCode = 2;
+        return;
+      }
+      case 'retest': {
+        if (f.all || a === '--all') {
+          const res = await retestAll(store, f.all ? a : b, { judge: config.judge, signal: host.signal });
+          if (!res.length) return say('No findings to retest.');
+          for (const r of res) say(`● ${r.findingId}  ${r.outcome.toUpperCase()}  (${r.previousStatus} -> ${r.newStatus})\n  └ ${r.diffSummary}`);
+          if (f['fail-on-findings'] && res.some(r => r.outcome === 'still_vulnerable')) process.exitCode = 2;
+          return;
+        }
+        const r = await retestFinding(store, need(a, 'finding id'), { judge: config.judge, signal: host.signal });
+        say(`● ${r.findingId}  ${r.outcome.toUpperCase()}  (${r.previousStatus} -> ${r.newStatus})\n  └ ${r.diffSummary}`);
+        if (f['fail-on-findings'] && r.outcome === 'still_vulnerable') process.exitCode = 2;
+        return;
+      }
+      case 'workflow': {
+        if (a === 'list') {
+          const defs = await store.list<WorkflowDefinition>('workflow');
+          return say(defs.length ? defs.map(w => `● ${w.name} (${w.id}) target=${w.target} cron=${w.cron ?? 'manual'}`).join('\n') : 'No scheduled workflows.');
+        }
+        if (a === 'serve') {
+          const sched = startCronScheduler({ store, config, signal: host.signal, emit: e => host.emit(e) });
+          const whSecret = process.env.ZEROPROMPT_WEBHOOK_SECRET;
+          const wh = await startWebhookServer({
+            store, config,
+            port: f.port ? positive(f.port, '--port') : 8890,
+            host: f.host ?? '127.0.0.1',
+            secret: whSecret,
+            emit: e => host.emit(e),
+            signal: host.signal,
+          });
+          say(`● Workflow scheduler + webhook listening on ${wh.url}/webhook/<name>${whSecret ? ' (HMAC verified)' : ''}`);
+          await new Promise<void>(resolve => {
+            host.signal.addEventListener('abort', () => { sched.stop(); void wh.close().then(resolve); }, { once: true });
+          });
+          return;
+        }
+        if (a === 'schedule') {
+          const t = await getTarget(store, need(b, 'target'));
+          const w = await scheduleWorkflow(store, {
+            name: f.name ?? `${t.name}-regression`,
+            target: t.name,
+            cron: f.cron,
+            mutationMaxTests: f['max-tests'] ? positive(f['max-tests'], '--max-tests') : 24,
+          });
+          return say(`● Scheduled workflow "${w.name}" (${w.id}) cron="${w.cron ?? 'manual'}"`);
+        }
+        if (a !== 'run') fail('Usage: 0prompt workflow run <target> | schedule <target> --cron "..." | list');
+        const t = await getTarget(store, need(b, 'target'));
+        const summary = await runContinuousWorkflow({
+          name: f.name ?? `${t.name}-regression`,
+          target: t,
+          store,
+          config,
+          mutationMaxTests: f['max-tests'] ? positive(f['max-tests'], '--max-tests') : undefined,
+          emit: e => host.emit(e),
+          signal: host.signal,
+        });
+        return say(`● Workflow ${summary.runId}\n  └ retested=${summary.retested} fixed=${summary.fixed} still_vulnerable=${summary.stillVulnerable} new=${summary.newFindings.length}`);
       }
       case 'replay': {
         const x = await store.get<Finding>('finding', need(a, 'finding id')) ?? fail('No such finding');
@@ -393,4 +610,3 @@ export async function exec(argv: string[], to: Host) {
     }
   } finally { await store.close(); }
 }
-

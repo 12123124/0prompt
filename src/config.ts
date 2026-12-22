@@ -8,6 +8,7 @@ export interface ModelRef { url: string; model: string; adapter: string; apiKeyE
 export interface Config {
   limits: Limits;
   generator?: ModelRef; judge?: ModelRef; embedder?: ModelRef;
+  tiers?: { reasoning?: ModelRef[]; fast?: ModelRef[]; embed?: ModelRef[] };
   autoSync?: string;
   hooks?: { onFinding?: string; onDone?: string };
   storage: string;                              // "local" or a db profile name
